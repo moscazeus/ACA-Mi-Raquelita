@@ -1,0 +1,289 @@
+{
+  "info": {
+    "name": "API Mirador y Café Mi Raquelita - QA",
+    "description": "Colección de pruebas de validación (GET, POST, PUT, PATCH, DELETE y manejo de errores 400/404) para el ACA de Desarrollo Web - CUN.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3001"
+    },
+    {
+      "key": "productoId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. GET - Estado del servidor y MySQL",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP es 200 OK', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Respuesta confirma conexión con MySQL', function () {",
+              "  const json = pm.response.json();",
+              "  pm.expect(json.ok).to.eql(true);",
+              "  pm.expect(json.productos_en_bd).to.be.a('number');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/salud",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "salud"]
+        }
+      }
+    },
+    {
+      "name": "2. GET - Listar productos de la carta",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP es 200 OK', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Devuelve arreglo de productos no vacío', function () {",
+              "  const json = pm.response.json();",
+              "  pm.expect(json.ok).to.eql(true);",
+              "  pm.expect(json.datos).to.be.an('array').that.is.not.empty;",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/productos",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "productos"]
+        }
+      }
+    },
+    {
+      "name": "3. POST - Crear producto válido (201)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP es 201 Created', function () {",
+              "  pm.response.to.have.status(201);",
+              "});",
+              "pm.test('Guarda ID del producto creado para pruebas siguientes', function () {",
+              "  const json = pm.response.json();",
+              "  pm.expect(json.ok).to.eql(true);",
+              "  pm.expect(json.datos).to.have.property('id_producto');",
+              "  pm.collectionVariables.set('productoId', json.datos.id_producto);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id_categoria\": 1,\n  \"nombre\": \"Café de Prueba Postman\",\n  \"descripcion\": \"Producto temporal para validación QA\",\n  \"precio\": 14500,\n  \"disponible\": true\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/productos",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "productos"]
+        }
+      }
+    },
+    {
+      "name": "4. PUT - Actualizar producto creado (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP es 200 OK', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Nombre y precio fueron actualizados', function () {",
+              "  const json = pm.response.json();",
+              "  pm.expect(json.ok).to.eql(true);",
+              "  pm.expect(json.datos.nombre).to.eql('Café de Prueba Postman Editado');",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id_categoria\": 1,\n  \"nombre\": \"Café de Prueba Postman Editado\",\n  \"descripcion\": \"Actualización verificada desde Postman\",\n  \"precio\": 16000,\n  \"disponible\": true\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/productos/{{productoId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "productos", "{{productoId}}"]
+        }
+      }
+    },
+    {
+      "name": "5. PATCH - Cambiar disponibilidad del producto (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP es 200 OK', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Disponibilidad cambiada a false', function () {",
+              "  const json = pm.response.json();",
+              "  pm.expect(json.ok).to.eql(true);",
+              "  pm.expect(json.disponible).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"disponible\": false\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/productos/{{productoId}}/disponibilidad",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "productos", "{{productoId}}", "disponibilidad"]
+        }
+      }
+    },
+    {
+      "name": "6. DELETE - Eliminar producto de prueba (200)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP es 200 OK', function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "pm.test('Confirma eliminación del registro', function () {",
+              "  const json = pm.response.json();",
+              "  pm.expect(json.ok).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "DELETE",
+        "url": {
+          "raw": "{{baseUrl}}/api/productos/{{productoId}}",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "productos", "{{productoId}}"]
+        }
+      }
+    },
+    {
+      "name": "7. POST - Error de validación precio negativo (400)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP es 400 Bad Request', function () {",
+              "  pm.response.to.have.status(400);",
+              "});",
+              "pm.test('Rechaza datos inválidos con ok en false', function () {",
+              "  const json = pm.response.json();",
+              "  pm.expect(json.ok).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"id_categoria\": 1,\n  \"nombre\": \"Producto Inválido\",\n  \"precio\": -5000\n}"
+        },
+        "url": {
+          "raw": "{{baseUrl}}/api/productos",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "productos"]
+        }
+      }
+    },
+    {
+      "name": "8. GET - Producto inexistente (404)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Estado HTTP es 404 Not Found', function () {",
+              "  pm.response.to.have.status(404);",
+              "});",
+              "pm.test('Devuelve mensaje de recurso no encontrado', function () {",
+              "  const json = pm.response.json();",
+              "  pm.expect(json.ok).to.eql(false);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/productos/999999",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "productos", "999999"]
+        }
+      }
+    }
+  ]
+}
