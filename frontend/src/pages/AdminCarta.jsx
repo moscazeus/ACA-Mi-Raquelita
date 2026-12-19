@@ -1,5 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Plus, Pencil, Trash2, Save, X, Tag, Coffee, AlertCircle, CheckCircle2 } from 'lucide-react';
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  Save,
+  X,
+  Tag,
+  Coffee,
+  AlertCircle,
+  CheckCircle2,
+  Image as ImageIcon,
+} from 'lucide-react';
 import {
   getCategorias,
   crearCategoria,
@@ -10,6 +21,9 @@ import {
   cambiarDisponibilidadProducto,
   eliminarProducto,
 } from '../services/api';
+
+const IMAGEN_DEFECTO =
+  'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=600';
 
 const formatoCOP = (valor) =>
   new Intl.NumberFormat('es-CO', {
@@ -35,6 +49,7 @@ export default function AdminCarta() {
   const [nuevaCat, setNuevaCat] = useState({ nombre: '', descripcion: '' });
   const [alerta, setAlerta] = useState({ tipo: '', texto: '' });
   const [erroresForm, setErroresForm] = useState({});
+  const [errorPreview, setErrorPreview] = useState(false);
 
   const mostrarAlerta = (tipo, texto) => {
     setAlerta({ tipo, texto });
@@ -92,6 +107,7 @@ export default function AdminCarta() {
       setFormProd(formInicialProducto);
       setEditandoId(null);
       setErroresForm({});
+      setErrorPreview(false);
       cargarTodo();
     } catch (err) {
       mostrarAlerta('error', err.response?.data?.mensaje || 'Error al guardar el producto.');
@@ -109,6 +125,7 @@ export default function AdminCarta() {
       disponible: Boolean(prod.disponible),
     });
     setErroresForm({});
+    setErrorPreview(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -116,12 +133,14 @@ export default function AdminCarta() {
     setEditandoId(null);
     setFormProd(formInicialProducto);
     setErroresForm({});
+    setErrorPreview(false);
   };
 
   const manejarEliminarProducto = async (id, nombre) => {
     if (!window.confirm(`¿Seguro que deseas eliminar "${nombre}" de la carta?`)) return;
     try {
       await eliminarProducto(id);
+      if (editandoId === id) cancelarEdicion();
       mostrarAlerta('exito', 'Producto eliminado correctamente.');
       cargarTodo();
     } catch (err) {
@@ -276,15 +295,51 @@ export default function AdminCarta() {
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-stone-700">
-                URL de imagen (opcional)
+                Imagen (URL o ruta local en /imagenes/)
               </label>
               <input
-                type="url"
+                type="text"
                 value={formProd.imagen_url}
-                onChange={(e) => setFormProd({ ...formProd, imagen_url: e.target.value })}
-                placeholder="https://..."
+                onChange={(e) => {
+                  setFormProd({ ...formProd, imagen_url: e.target.value });
+                  setErrorPreview(false);
+                }}
+                placeholder="/imagenes/arepa-chocolo.jpg o https://..."
                 className="w-full rounded-xl border border-stone-300 px-3 py-2 text-sm outline-none focus:border-amber-600"
               />
+            </div>
+
+            {/* Vista previa en vivo de la imagen */}
+            <div className="flex items-center gap-4 rounded-xl border border-stone-200 bg-stone-50 p-3 sm:col-span-2">
+              <div className="h-16 w-24 shrink-0 overflow-hidden rounded-lg border border-stone-200 bg-stone-200">
+                <img
+                  src={
+                    !errorPreview && formProd.imagen_url.trim()
+                      ? formProd.imagen_url.trim()
+                      : IMAGEN_DEFECTO
+                  }
+                  alt="Vista previa del producto"
+                  onError={() => setErrorPreview(true)}
+                  className="h-full w-full object-cover"
+                />
+              </div>
+              <div className="text-xs text-stone-600">
+                <p className="flex items-center gap-1.5 font-semibold text-stone-800">
+                  <ImageIcon className="h-3.5 w-3.5 text-amber-600" />
+                  Vista previa de la foto en la Carta
+                </p>
+                {errorPreview && formProd.imagen_url.trim() ? (
+                  <p className="mt-1 text-rose-600">
+                    No se pudo cargar esa ruta o URL. Verifica el nombre exacto del archivo en{' '}
+                    <code>frontend/public/imagenes</code> o usa otro enlace.
+                  </p>
+                ) : (
+                  <p className="mt-1 text-stone-500">
+                    Para usar tus fotos propias con el logo de Mi Raquelita, guárdalas en{' '}
+                    <code>public/imagenes</code> y escribe <code>/imagenes/tu-foto.jpg</code>.
+                  </p>
+                )}
+              </div>
             </div>
 
             <div className="sm:col-span-2">
@@ -376,7 +431,7 @@ export default function AdminCarta() {
         </div>
       </div>
 
-      {/* Tabla de Productos */}
+      {/* Tabla de Productos con Miniatura */}
       <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
         <h2 className="mb-4 text-lg font-bold text-stone-900">
           Listado de Productos ({productos.length})
@@ -395,7 +450,19 @@ export default function AdminCarta() {
             <tbody className="divide-y divide-stone-100">
               {productos.map((p) => (
                 <tr key={p.id_producto} className="hover:bg-stone-50">
-                  <td className="py-3 pr-4 font-semibold text-stone-900">{p.nombre}</td>
+                  <td className="py-3 pr-4">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={p.imagen_url || IMAGEN_DEFECTO}
+                        alt={p.nombre}
+                        onError={(e) => {
+                          e.currentTarget.src = IMAGEN_DEFECTO;
+                        }}
+                        className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                      />
+                      <span className="font-semibold text-stone-900">{p.nombre}</span>
+                    </div>
+                  </td>
                   <td className="py-3 pr-4 text-stone-600">{p.categoria_nombre}</td>
                   <td className="py-3 pr-4 font-semibold text-stone-800">{formatoCOP(p.precio)}</td>
                   <td className="py-3 pr-4">
