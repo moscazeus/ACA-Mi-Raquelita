@@ -1,8 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const { requerirAdmin } = require('../middleware/auth.middleware');
 
-// GET: Listar todas las zonas con conteo de reservas
+// GET: Listar todas las zonas con conteo de reservas (público)
 router.get('/', async (req, res) => {
   try {
     const [rows] = await pool.query(`
@@ -18,7 +19,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET: Consultar una zona por ID
+// GET: Consultar una zona por ID (público)
 router.get('/:id', async (req, res) => {
   try {
     const [rows] = await pool.query('SELECT * FROM zonas WHERE id_zona = ?', [req.params.id]);
@@ -31,8 +32,8 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// POST: Crear una zona
-router.post('/', async (req, res) => {
+// POST: Crear una zona (solo administrador)
+router.post('/', requerirAdmin, async (req, res) => {
   try {
     const { nombre, capacidad_maxima, descripcion, activa } = req.body;
     if (!nombre || nombre.trim() === '' || !capacidad_maxima || Number(capacidad_maxima) <= 0) {
@@ -57,8 +58,8 @@ router.post('/', async (req, res) => {
   }
 });
 
-// PUT: Actualizar una zona
-router.put('/:id', async (req, res) => {
+// PUT: Actualizar una zona (solo administrador)
+router.put('/:id', requerirAdmin, async (req, res) => {
   try {
     const { nombre, capacidad_maxima, descripcion, activa } = req.body;
     if (!nombre || nombre.trim() === '' || !capacidad_maxima || Number(capacidad_maxima) <= 0) {
@@ -87,8 +88,8 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-// DELETE: Eliminar una zona
-router.delete('/:id', async (req, res) => {
+// DELETE: Eliminar una zona (solo administrador)
+router.delete('/:id', requerirAdmin, async (req, res) => {
   try {
     const [result] = await pool.query('DELETE FROM zonas WHERE id_zona = ?', [req.params.id]);
     if (result.affectedRows === 0) {

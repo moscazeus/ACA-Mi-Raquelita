@@ -1,8 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const { requerirAdmin } = require('../middleware/auth.middleware');
 
-// GET: Listar todas las categorías con el conteo de productos
+// GET: Listar todas las categorías con el conteo de productos (público)
 router.get('/', async (req, res) => {
   try {
     const [rows] = await pool.query(`
@@ -18,7 +19,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET: Consultar una categoría por ID
+// GET: Consultar una categoría por ID (público)
 router.get('/:id', async (req, res) => {
   try {
     const [rows] = await pool.query('SELECT * FROM categorias WHERE id_categoria = ?', [req.params.id]);
@@ -31,8 +32,8 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// POST: Crear una categoría
-router.post('/', async (req, res) => {
+// POST: Crear una categoría (solo administrador)
+router.post('/', requerirAdmin, async (req, res) => {
   try {
     const { nombre, descripcion, activa } = req.body;
     if (!nombre || nombre.trim() === '') {
@@ -54,8 +55,8 @@ router.post('/', async (req, res) => {
   }
 });
 
-// PUT: Actualizar una categoría
-router.put('/:id', async (req, res) => {
+// PUT: Actualizar una categoría (solo administrador)
+router.put('/:id', requerirAdmin, async (req, res) => {
   try {
     const { nombre, descripcion, activa } = req.body;
     if (!nombre || nombre.trim() === '') {
@@ -81,8 +82,8 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-// DELETE: Eliminar una categoría
-router.delete('/:id', async (req, res) => {
+// DELETE: Eliminar una categoría (solo administrador)
+router.delete('/:id', requerirAdmin, async (req, res) => {
   try {
     const [result] = await pool.query('DELETE FROM categorias WHERE id_categoria = ?', [req.params.id]);
     if (result.affectedRows === 0) {

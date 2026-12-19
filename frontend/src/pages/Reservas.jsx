@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   CalendarDays,
   Clock,
@@ -14,6 +15,7 @@ import {
   AlertCircle,
   MessageCircle,
   Calendar,
+  Lock,
 } from 'lucide-react';
 import {
   getZonas,
@@ -24,6 +26,9 @@ import {
   cambiarEstadoReserva,
   eliminarReserva,
 } from '../services/api';
+import { useAuth } from '../context/AuthContext';
+
+const WHATSAPP_MIRADOR = '573502211814';
 
 const badgeEstado = {
   Confirmada: 'bg-emerald-100 text-emerald-800',
@@ -54,7 +59,8 @@ const obtenerFechaHoyLocal = () => {
 const normalizarFecha = (fecha) => (fecha ? String(fecha).slice(0, 10) : '');
 const normalizarHora = (hora) => (hora ? String(hora).slice(0, 5) : '16:00');
 
-const construirEnlaceWhatsApp = (reserva) => {
+// Para que el ADMIN envíe confirmación al teléfono del cliente
+const construirEnlaceWhatsAppCliente = (reserva) => {
   const digitos = String(reserva.telefono || '').replace(/\D/g, '');
   if (!digitos) return null;
   const telefonoCO =
@@ -75,7 +81,26 @@ const construirEnlaceWhatsApp = (reserva) => {
   return `https://wa.me/${telefonoCO}?text=${encodeURIComponent(mensaje)}`;
 };
 
+// Para que el CLIENTE envíe su solicitud recién creada al WhatsApp del mirador
+const construirEnlaceWhatsAppMirador = (reserva) => {
+  const fecha = normalizarFecha(reserva.fecha_reserva);
+  const hora = normalizarHora(reserva.hora_reserva);
+
+  const mensaje =
+    `Hola *Mirador y Café Mi Raquelita* ☕🌄, acabo de registrar mi reserva en la web:\n` +
+    `• Nombre: ${reserva.nombre_cliente}\n` +
+    `• Zona: ${reserva.zona_nombre}\n` +
+    `• Fecha: ${fecha}\n` +
+    `• Hora: ${hora}\n` +
+    `• Personas: ${reserva.numero_personas}\n` +
+    `Quedo atento(a) a la confirmación. ¡Gracias!`;
+
+  return `https://wa.me/${WHATSAPP_MIRADOR}?text=${encodeURIComponent(mensaje)}`;
+};
+
 export default function Reservas() {
+  const { esAdmin, cargandoAuth } = useAuth();
+
   const [zonas, setZonas] = useState([]);
   const [reservas, setReservas] = useState([]);
   const [disponibilidad, setDisponibilidad] = useState([]);
@@ -84,6 +109,7 @@ export default function Reservas() {
   const [form, setForm] = useState(formInicial);
   const [editandoId, setEditandoId] = useState(null);
   const [reservaOriginal, setReservaOriginal] = useState(null);
+  const [ultimaReservaCliente, setUltimaReservaCliente] = useState(null);
   const [errores, setErrores] = useState({});
   const [alerta, setAlerta] = useState({ tipo: '', texto: '' });
 
@@ -93,6 +119,29 @@ export default function Reservas() {
   const mostrarAlerta = (tipo, texto) => {
     setAlerta({ tipo, texto });
     setTimeout(() => setAlerta({ tipo: '', texto: '' }), 4500);
+  };
+
+  const cargarZonas = async () => {
+    try {
+      const resZonas = await getZonas();
+      setZonas(resZonas.data.datos || []);
+    } catch (err) {
+      mostrarAlerta('error', 'Error al cargar las zonas desde el servidor.');
+    }
+  };
+
+  const cargarReservasAdmin = async (estadoFiltro = filtroEstado) => {
+    if (!esAdmin) {
+      setReservas([]);
+      return;
+    }
+    try {
+      const params = estadoFiltro ? { estado: estadoFiltro } : {};
+      const resReservas = await getReservas(params);
+      setReservas(resReservas.data.datos || []);
+    } catch (err) {
+      mostrarAlerta('error', 'Error al cargar la agenda de reservas.');
+    }
   };
 
   const cargarDisponibilidad = async (fecha = fechaConsultaAforo) => {
@@ -105,23 +154,20 @@ export default function Reservas() {
     }
   };
 
-  const cargarDatos = async (estadoFiltro = filtroEstado) => {
-    try {
-      const params = estadoFiltro ? { estado: estadoFiltro } : {};
-      const [resZonas, resReservas] = await Promise.all([
-        getZonas(),
-        getReservas(params),
-      ]);
-      setZonas(resZonas.data.datos);
-      setReservas(resReservas.data.datos);
-    } catch (err) {
-      mostrarAlerta('error', 'Error al cargar zonas y reservas desde el servidor.');
-    }
-  };
+  useEffect(() => {
+    cargarZonas();
+  }, []);
 
   useEffect(() => {
-    cargarDatos(filtroEstado);
-  }, [filtroEstado]);
+    if (cargandoAuth) return;
+    if (esAdmin) {
+      cargarReservasAdmin(filtroEstado);
+    } else {
+      setReservas([]);
+      setEditandoId(null);
+      setReservaOriginal(null);
+    }
+  }, [esAdmin, cargandoAuth, filtroEstado]);
 
   useEffect(() => {
     cargarDisponibilidad(fechaConsultaAforo);
@@ -219,21 +265,34 @@ export default function Reservas() {
 
     try {
       const fechaGuardada = form.fecha_reserva;
-      if (editandoId) {
+      if (editandoId && esAdmin) {
         await actualizarReserva(editandoId, payload);
         mostrarAlerta('exito', `Reserva #${editandoId} actualizada correctamente.`);
       } else {
-        await crearReserva(payload);
-        mostrarAlerta('exito', 'Reserva registrada correctamente en el sistema.');
+        const res = await crearReserva(payload);
+        if (!esAdmin) {
+          setUltimaReservaCliente(res.data.datos);
+          mostrarAlerta(
+            'exito',
+            '¡Tu reserva fue registrada! Te confirmaremos pronto por WhatsApp.'
+          );
+        } else {
+          mostrarAlerta('exito', 'Reserva registrada correctamente en el sistema.');
+        }
       }
       setForm(formInicial);
       setEditandoId(null);
       setReservaOriginal(null);
       setErrores({});
-      await Promise.all([
-        cargarDatos(filtroEstado),
+
+      const tareas = [
+        cargarZonas(),
         cargarDisponibilidad(filtroFecha || fechaGuardada || obtenerFechaHoyLocal()),
-      ]);
+      ];
+      if (esAdmin) {
+        tareas.push(cargarReservasAdmin(filtroEstado));
+      }
+      await Promise.all(tareas);
     } catch (err) {
       mostrarAlerta('error', err.response?.data?.mensaje || 'No se pudo guardar la reserva.');
     }
@@ -269,7 +328,8 @@ export default function Reservas() {
       await cambiarEstadoReserva(id, nuevoEstado);
       mostrarAlerta('exito', `Reserva actualizada a estado: ${nuevoEstado}.`);
       await Promise.all([
-        cargarDatos(filtroEstado),
+        cargarZonas(),
+        cargarReservasAdmin(filtroEstado),
         cargarDisponibilidad(fechaConsultaAforo),
       ]);
     } catch (err) {
@@ -284,7 +344,8 @@ export default function Reservas() {
       if (editandoId === id) cancelarEdicion();
       mostrarAlerta('exito', 'Reserva eliminada correctamente.');
       await Promise.all([
-        cargarDatos(filtroEstado),
+        cargarZonas(),
+        cargarReservasAdmin(filtroEstado),
         cargarDisponibilidad(fechaConsultaAforo),
       ]);
     } catch (err) {
@@ -299,7 +360,9 @@ export default function Reservas() {
           Reservas y Zonas del Mirador
         </h1>
         <p className="mt-1 text-sm text-stone-500">
-          Control de aforo acumulado en vivo por fecha, edición de reservas y confirmación por WhatsApp.
+          {esAdmin
+            ? 'Control de aforo acumulado en vivo por fecha, edición de reservas y confirmación por WhatsApp.'
+            : 'Consulta los cupos libres en tiempo real y reserva tu mesa sin necesidad de crear cuenta.'}
         </p>
       </div>
 
@@ -320,7 +383,46 @@ export default function Reservas() {
         </div>
       )}
 
-      {/* Tarjetas de Zonas con Disponibilidad en Vivo */}
+      {/* Comprobante rápido para cliente público recién registrado */}
+      {!esAdmin && ultimaReservaCliente && (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5 shadow-sm">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+            <div>
+              <p className="flex items-center gap-2 text-sm font-bold text-emerald-900">
+                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                Solicitud de reserva #{ultimaReservaCliente.id_reserva} registrada
+              </p>
+              <p className="mt-1 text-xs text-emerald-800">
+                {ultimaReservaCliente.nombre_cliente} · {ultimaReservaCliente.zona_nombre} ·{' '}
+                {normalizarFecha(ultimaReservaCliente.fecha_reserva)} a las{' '}
+                {normalizarHora(ultimaReservaCliente.hora_reserva)} ·{' '}
+                {ultimaReservaCliente.numero_personas} persona(s)
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <a
+                href={construirEnlaceWhatsAppMirador(ultimaReservaCliente)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-emerald-700"
+              >
+                <MessageCircle className="h-4 w-4" />
+                Avisar por WhatsApp
+              </a>
+              <button
+                type="button"
+                onClick={() => setUltimaReservaCliente(null)}
+                className="rounded-lg p-1.5 text-emerald-700 hover:bg-emerald-100"
+                aria-label="Cerrar aviso"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tarjetas de Zonas con Disponibilidad en Vivo (visible para todos) */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">
@@ -338,7 +440,8 @@ export default function Reservas() {
             const capacidad = Number(z.capacidad_maxima);
             const ocupados = infoDisp ? Number(infoDisp.ocupados) : 0;
             const libres = infoDisp ? Number(infoDisp.disponibles) : capacidad;
-            const porcentaje = capacidad > 0 ? Math.min(100, Math.round((ocupados / capacidad) * 100)) : 0;
+            const porcentaje =
+              capacidad > 0 ? Math.min(100, Math.round((ocupados / capacidad) * 100)) : 0;
 
             const colorBarra =
               libres === 0
@@ -387,16 +490,19 @@ export default function Reservas() {
                   </div>
                 </div>
 
-                <p className="mt-3 text-xs text-stone-500">
-                  Histórico de reservas: <strong className="text-stone-700">{z.total_reservas}</strong>
-                </p>
+                {esAdmin && (
+                  <p className="mt-3 text-xs text-stone-500">
+                    Histórico de reservas:{' '}
+                    <strong className="text-stone-700">{z.total_reservas}</strong>
+                  </p>
+                )}
               </div>
             );
           })}
         </div>
       </div>
 
-      {/* Formulario de Nueva / Editar Reserva */}
+      {/* Formulario de Nueva / Editar Reserva (abierto para todos) */}
       <form
         onSubmit={manejarGuardarReserva}
         noValidate
@@ -405,7 +511,11 @@ export default function Reservas() {
         <div className="mb-4 flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-lg font-bold text-stone-900">
             <CalendarDays className="h-5 w-5 text-amber-600" />
-            {editandoId ? `Editar Reserva #${editandoId}` : 'Registrar Nueva Reserva'}
+            {editandoId
+              ? `Editar Reserva #${editandoId}`
+              : esAdmin
+                ? 'Registrar Nueva Reserva'
+                : 'Reserva tu Mesa en el Mirador'}
           </h2>
           {editandoId && (
             <button
@@ -441,7 +551,7 @@ export default function Reservas() {
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-stone-700">
-              Nombre del cliente *
+              Nombre completo *
             </label>
             <input
               type="text"
@@ -563,7 +673,7 @@ export default function Reservas() {
             className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-amber-700"
           >
             {editandoId ? <Save className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-            {editandoId ? 'Guardar Cambios' : 'Guardar Reserva'}
+            {editandoId ? 'Guardar Cambios' : 'Confirmar Reserva'}
           </button>
           {editandoId && (
             <button
@@ -577,175 +687,203 @@ export default function Reservas() {
         </div>
       </form>
 
-      {/* Tabla de Reservas con Filtro por Fecha y Estado */}
-      <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
-        <div className="mb-4 flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-          <h2 className="text-lg font-bold text-stone-900">
-            Agenda de Reservas ({reservasFiltradas.length})
-          </h2>
+      {/* Agenda completa: SOLO visible para el Administrador */}
+      {esAdmin ? (
+        <div className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
+          <div className="mb-4 flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+            <h2 className="text-lg font-bold text-stone-900">
+              Agenda de Reservas ({reservasFiltradas.length})
+            </h2>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Filtro por fecha + botón Hoy */}
-            <div className="flex items-center gap-1.5 rounded-xl border border-stone-300 bg-stone-50 px-2.5 py-1">
-              <Calendar className="h-3.5 w-3.5 text-amber-600" />
-              <input
-                type="date"
-                value={filtroFecha}
-                onChange={(e) => setFiltroFecha(e.target.value)}
-                aria-label="Filtrar por fecha"
-                className="bg-transparent text-xs font-medium text-stone-700 outline-none"
-              />
-              {filtroFecha && (
-                <button
-                  type="button"
-                  onClick={() => setFiltroFecha('')}
-                  title="Quitar filtro de fecha"
-                  className="text-stone-400 hover:text-stone-700"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Filtro por fecha + botón Hoy */}
+              <div className="flex items-center gap-1.5 rounded-xl border border-stone-300 bg-stone-50 px-2.5 py-1">
+                <Calendar className="h-3.5 w-3.5 text-amber-600" />
+                <input
+                  type="date"
+                  value={filtroFecha}
+                  onChange={(e) => setFiltroFecha(e.target.value)}
+                  aria-label="Filtrar por fecha"
+                  className="bg-transparent text-xs font-medium text-stone-700 outline-none"
+                />
+                {filtroFecha && (
+                  <button
+                    type="button"
+                    onClick={() => setFiltroFecha('')}
+                    title="Quitar filtro de fecha"
+                    className="text-stone-400 hover:text-stone-700"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
 
-            <button
-              type="button"
-              onClick={() => setFiltroFecha(obtenerFechaHoyLocal())}
-              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-                filtroFecha === obtenerFechaHoyLocal()
-                  ? 'bg-amber-600 text-white'
-                  : 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
-              }`}
-            >
-              Hoy
-            </button>
-
-            <span className="hidden h-4 w-px bg-stone-200 sm:inline-block" />
-
-            {/* Filtro por estado */}
-            {['', 'Pendiente', 'Confirmada', 'Cancelada'].map((est) => (
               <button
-                key={est || 'Todas'}
                 type="button"
-                onClick={() => setFiltroEstado(est)}
-                className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
-                  filtroEstado === est
-                    ? 'bg-stone-900 text-white'
-                    : 'border border-stone-300 bg-white text-stone-600 hover:bg-stone-100'
+                onClick={() => setFiltroFecha(obtenerFechaHoyLocal())}
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                  filtroFecha === obtenerFechaHoyLocal()
+                    ? 'bg-amber-600 text-white'
+                    : 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
                 }`}
               >
-                {est || 'Todas'}
+                Hoy
               </button>
-            ))}
-          </div>
-        </div>
 
-        {reservasFiltradas.length === 0 ? (
-          <p className="py-8 text-center text-sm text-stone-500">
-            No hay reservas para los filtros seleccionados.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-stone-200 text-xs uppercase text-stone-500">
-                  <th className="py-3 pr-4">Cliente</th>
-                  <th className="py-3 pr-4">Zona</th>
-                  <th className="py-3 pr-4">Fecha y Hora</th>
-                  <th className="py-3 pr-4">Pers.</th>
-                  <th className="py-3 pr-4">Estado</th>
-                  <th className="py-3 text-right">Acciones</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100">
-                {reservasFiltradas.map((r) => {
-                  const urlWhatsApp = construirEnlaceWhatsApp(r);
-                  return (
-                    <tr key={r.id_reserva} className="hover:bg-stone-50">
-                      <td className="py-3 pr-4">
-                        <p className="font-semibold text-stone-900">{r.nombre_cliente}</p>
-                        <p className="text-xs text-stone-500">{r.telefono}</p>
-                      </td>
-                      <td className="py-3 pr-4 text-stone-700">{r.zona_nombre}</td>
-                      <td className="py-3 pr-4 text-stone-600">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Clock className="h-3.5 w-3.5 text-amber-600" />
-                          {normalizarFecha(r.fecha_reserva)} · {normalizarHora(r.hora_reserva)}
-                        </span>
-                      </td>
-                      <td className="py-3 pr-4 text-stone-700">
-                        <span className="inline-flex items-center gap-1">
-                          <Users className="h-3.5 w-3.5 text-stone-400" />
-                          {r.numero_personas}
-                        </span>
-                      </td>
-                      <td className="py-3 pr-4">
-                        <span
-                          className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                            badgeEstado[r.estado] || 'bg-stone-100 text-stone-700'
-                          }`}
-                        >
-                          {r.estado}
-                        </span>
-                      </td>
-                      <td className="py-3 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          {urlWhatsApp && (
-                            <a
-                              href={urlWhatsApp}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title="Enviar confirmación por WhatsApp"
-                              className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50"
-                            >
-                              <MessageCircle className="h-4 w-4" />
-                            </a>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => seleccionarParaEditar(r)}
-                            title="Editar reserva"
-                            className="rounded-lg p-1.5 text-stone-500 hover:bg-amber-50 hover:text-amber-700"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          {r.estado !== 'Confirmada' && (
-                            <button
-                              type="button"
-                              onClick={() => manejarCambioEstado(r.id_reserva, 'Confirmada')}
-                              title="Confirmar reserva"
-                              className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50"
-                            >
-                              <CheckCircle2 className="h-4 w-4" />
-                            </button>
-                          )}
-                          {r.estado !== 'Cancelada' && (
-                            <button
-                              type="button"
-                              onClick={() => manejarCambioEstado(r.id_reserva, 'Cancelada')}
-                              title="Cancelar reserva"
-                              className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50"
-                            >
-                              <XCircle className="h-4 w-4" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => manejarEliminar(r.id_reserva, r.nombre_cliente)}
-                            title="Eliminar reserva"
-                            className="rounded-lg p-1.5 text-stone-400 hover:bg-rose-50 hover:text-rose-600"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+              <span className="hidden h-4 w-px bg-stone-200 sm:inline-block" />
+
+              {/* Filtro por estado */}
+              {['', 'Pendiente', 'Confirmada', 'Cancelada'].map((est) => (
+                <button
+                  key={est || 'Todas'}
+                  type="button"
+                  onClick={() => setFiltroEstado(est)}
+                  className={`rounded-full px-3.5 py-1 text-xs font-semibold transition ${
+                    filtroEstado === est
+                      ? 'bg-stone-900 text-white'
+                      : 'border border-stone-300 bg-white text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  {est || 'Todas'}
+                </button>
+              ))}
+            </div>
           </div>
-        )}
-      </div>
+
+          {reservasFiltradas.length === 0 ? (
+            <p className="py-8 text-center text-sm text-stone-500">
+              No hay reservas para los filtros seleccionados.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-stone-200 text-xs uppercase text-stone-500">
+                    <th className="py-3 pr-4">Cliente</th>
+                    <th className="py-3 pr-4">Zona</th>
+                    <th className="py-3 pr-4">Fecha y Hora</th>
+                    <th className="py-3 pr-4">Pers.</th>
+                    <th className="py-3 pr-4">Estado</th>
+                    <th className="py-3 text-right">Acciones</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {reservasFiltradas.map((r) => {
+                    const urlWhatsApp = construirEnlaceWhatsAppCliente(r);
+                    return (
+                      <tr key={r.id_reserva} className="hover:bg-stone-50">
+                        <td className="py-3 pr-4">
+                          <p className="font-semibold text-stone-900">{r.nombre_cliente}</p>
+                          <p className="text-xs text-stone-500">{r.telefono}</p>
+                        </td>
+                        <td className="py-3 pr-4 text-stone-700">{r.zona_nombre}</td>
+                        <td className="py-3 pr-4 text-stone-600">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Clock className="h-3.5 w-3.5 text-amber-600" />
+                            {normalizarFecha(r.fecha_reserva)} · {normalizarHora(r.hora_reserva)}
+                          </span>
+                        </td>
+                        <td className="py-3 pr-4 text-stone-700">
+                          <span className="inline-flex items-center gap-1">
+                            <Users className="h-3.5 w-3.5 text-stone-400" />
+                            {r.numero_personas}
+                          </span>
+                        </td>
+                        <td className="py-3 pr-4">
+                          <span
+                            className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                              badgeEstado[r.estado] || 'bg-stone-100 text-stone-700'
+                            }`}
+                          >
+                            {r.estado}
+                          </span>
+                        </td>
+                        <td className="py-3 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            {urlWhatsApp && (
+                              <a
+                                href={urlWhatsApp}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Enviar confirmación por WhatsApp"
+                                className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50"
+                              >
+                                <MessageCircle className="h-4 w-4" />
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => seleccionarParaEditar(r)}
+                              title="Editar reserva"
+                              className="rounded-lg p-1.5 text-stone-500 hover:bg-amber-50 hover:text-amber-700"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            {r.estado !== 'Confirmada' && (
+                              <button
+                                type="button"
+                                onClick={() => manejarCambioEstado(r.id_reserva, 'Confirmada')}
+                                title="Confirmar reserva"
+                                className="rounded-lg p-1.5 text-emerald-600 hover:bg-emerald-50"
+                              >
+                                <CheckCircle2 className="h-4 w-4" />
+                              </button>
+                            )}
+                            {r.estado !== 'Cancelada' && (
+                              <button
+                                type="button"
+                                onClick={() => manejarCambioEstado(r.id_reserva, 'Cancelada')}
+                                title="Cancelar reserva"
+                                className="rounded-lg p-1.5 text-amber-600 hover:bg-amber-50"
+                              >
+                                <XCircle className="h-4 w-4" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => manejarEliminar(r.id_reserva, r.nombre_cliente)}
+                              title="Eliminar reserva"
+                              className="rounded-lg p-1.5 text-stone-400 hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : (
+        !cargandoAuth && (
+          <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-dashed border-stone-300 bg-white p-5 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-stone-100 text-stone-600">
+                <Lock className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-stone-800">
+                  Agenda interna de reservas protegida
+                </p>
+                <p className="text-xs text-stone-500">
+                  La lista de clientes y controles de confirmación son exclusivos del administrador.
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/login"
+              state={{ from: '/reservas' }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-stone-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-amber-600"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              Soy Administrador
+            </Link>
+          </div>
+        )
+      )}
     </div>
   );
 }

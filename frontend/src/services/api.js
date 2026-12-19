@@ -1,11 +1,30 @@
 import axios from 'axios';
 
+export const STORAGE_KEY_TOKEN = 'mi_raquelita_admin_token';
+
 const api = axios.create({
   baseURL: 'http://localhost:3001/api',
   headers: {
     'Content-Type': 'application/json',
   },
 });
+
+// Adjunta automáticamente el token JWT del administrador si existe
+api.interceptors.request.use((config) => {
+  try {
+    const token = localStorage.getItem(STORAGE_KEY_TOKEN);
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
+  } catch {
+    // Ignorar si el navegador bloquea localStorage
+  }
+  return config;
+});
+
+// Autenticación Administrador
+export const loginAdmin = (credenciales) => api.post('/auth/login', credenciales);
+export const verificarSesionAdmin = () => api.get('/auth/verificar');
 
 // Dashboard
 export const getDashboard = () => api.get('/dashboard');

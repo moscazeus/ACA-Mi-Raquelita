@@ -1,24 +1,38 @@
 import { useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import {
   Coffee,
   LayoutDashboard,
   UtensilsCrossed,
   Settings,
   CalendarDays,
+  Lock,
+  LogOut,
+  ShieldCheck,
   Menu,
   X,
 } from 'lucide-react';
-
-const enlaces = [
-  { to: '/', label: 'Inicio', icon: LayoutDashboard },
-  { to: '/carta', label: 'Carta Digital', icon: UtensilsCrossed },
-  { to: '/admin-carta', label: 'Gestionar Carta', icon: Settings },
-  { to: '/reservas', label: 'Reservas', icon: CalendarDays },
-];
+import { useAuth } from '../context/AuthContext';
 
 export default function Navbar() {
   const [menuAbierto, setMenuAbierto] = useState(false);
+  const { esAdmin, admin, cerrarSesion } = useAuth();
+  const navigate = useNavigate();
+
+  const enlaces = [
+    { to: '/', label: 'Inicio', icon: LayoutDashboard },
+    { to: '/carta', label: 'Carta Digital', icon: UtensilsCrossed },
+    ...(esAdmin
+      ? [{ to: '/admin-carta', label: 'Gestionar Carta', icon: Settings }]
+      : []),
+    { to: '/reservas', label: 'Reservas', icon: CalendarDays },
+  ];
+
+  const manejarSalir = () => {
+    cerrarSesion();
+    setMenuAbierto(false);
+    navigate('/');
+  };
 
   return (
     <header className="sticky top-0 z-50 bg-stone-900 text-amber-50 shadow-md">
@@ -55,6 +69,39 @@ export default function Navbar() {
               {label}
             </NavLink>
           ))}
+
+          <span className="mx-2 h-5 w-px bg-stone-700" />
+
+          {esAdmin ? (
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-900/60 px-2.5 py-1.5 text-xs font-semibold text-emerald-300">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {admin?.usuario || 'Admin'}
+              </span>
+              <button
+                type="button"
+                onClick={manejarSalir}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 px-3 py-1.5 text-xs font-semibold text-stone-300 transition hover:bg-stone-800 hover:text-white"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                Salir
+              </button>
+            </div>
+          ) : (
+            <NavLink
+              to="/login"
+              className={({ isActive }) =>
+                `flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                  isActive
+                    ? 'border-amber-500 bg-amber-600 text-white'
+                    : 'border-stone-700 text-stone-300 hover:border-stone-500 hover:bg-stone-800 hover:text-white'
+                }`
+              }
+            >
+              <Lock className="h-3.5 w-3.5" />
+              Admin
+            </NavLink>
+          )}
         </nav>
 
         {/* Botón menú móvil */}
@@ -90,6 +137,28 @@ export default function Navbar() {
                 {label}
               </NavLink>
             ))}
+
+            <div className="mt-2 border-t border-stone-800 pt-2">
+              {esAdmin ? (
+                <button
+                  type="button"
+                  onClick={manejarSalir}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-rose-300 hover:bg-stone-800"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Cerrar sesión ({admin?.usuario || 'Admin'})
+                </button>
+              ) : (
+                <NavLink
+                  to="/login"
+                  onClick={() => setMenuAbierto(false)}
+                  className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-amber-300 hover:bg-stone-800"
+                >
+                  <Lock className="h-4 w-4" />
+                  Acceso Administrador
+                </NavLink>
+              )}
+            </div>
           </div>
         </nav>
       )}

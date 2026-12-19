@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const pool = require('./db');
 
+const authRoutes = require('./routes/auth.routes');
 const categoriasRoutes = require('./routes/categorias.routes');
 const productosRoutes = require('./routes/productos.routes');
 const zonasRoutes = require('./routes/zonas.routes');
@@ -33,6 +34,7 @@ app.get('/api/salud', async (req, res) => {
 });
 
 // Rutas principales de la API REST
+app.use('/api/auth', authRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/categorias', categoriasRoutes);
 app.use('/api/productos', productosRoutes);

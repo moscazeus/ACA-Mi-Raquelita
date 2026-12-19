@@ -1,8 +1,9 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const { requerirAdmin } = require('../middleware/auth.middleware');
 
-// GET: Listar productos (permite filtrar por categoría, disponibilidad y texto)
+// GET: Listar productos (público — permite filtrar por categoría, disponibilidad y texto)
 router.get('/', async (req, res) => {
   try {
     const { id_categoria, buscar, disponible } = req.query;
@@ -36,7 +37,7 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET: Consultar un producto por ID
+// GET: Consultar un producto por ID (público)
 router.get('/:id', async (req, res) => {
   try {
     const [rows] = await pool.query(`
@@ -55,8 +56,8 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// POST: Crear un producto
-router.post('/', async (req, res) => {
+// POST: Crear un producto (solo administrador)
+router.post('/', requerirAdmin, async (req, res) => {
   try {
     const { id_categoria, nombre, descripcion, precio, imagen_url, disponible } = req.body;
 
@@ -102,8 +103,8 @@ router.post('/', async (req, res) => {
   }
 });
 
-// PUT: Actualizar un producto completo
-router.put('/:id', async (req, res) => {
+// PUT: Actualizar un producto completo (solo administrador)
+router.put('/:id', requerirAdmin, async (req, res) => {
   try {
     const { id_categoria, nombre, descripcion, precio, imagen_url, disponible } = req.body;
 
@@ -155,8 +156,8 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-// PATCH: Cambiar únicamente la disponibilidad del producto
-router.patch('/:id/disponibilidad', async (req, res) => {
+// PATCH: Cambiar únicamente la disponibilidad del producto (solo administrador)
+router.patch('/:id/disponibilidad', requerirAdmin, async (req, res) => {
   try {
     const { disponible } = req.body;
     if (typeof disponible !== 'boolean') {
@@ -178,8 +179,8 @@ router.patch('/:id/disponibilidad', async (req, res) => {
   }
 });
 
-// DELETE: Eliminar un producto
-router.delete('/:id', async (req, res) => {
+// DELETE: Eliminar un producto (solo administrador)
+router.delete('/:id', requerirAdmin, async (req, res) => {
   try {
     const [result] = await pool.query('DELETE FROM productos WHERE id_producto = ?', [req.params.id]);
     if (result.affectedRows === 0) {

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const pool = require('../db');
+const { requerirAdmin } = require('../middleware/auth.middleware');
 
 const ESTADOS_VALIDOS = ['Pendiente', 'Confirmada', 'Cancelada'];
 
@@ -66,7 +67,7 @@ async function verificarDisponibilidadZona({
   };
 }
 
-// GET: Consultar disponibilidad acumulada por fecha (opcional ?id_zona=)
+// GET: Consultar disponibilidad acumulada por fecha (público — opcional ?id_zona=)
 router.get('/disponibilidad', async (req, res) => {
   try {
     const { fecha, id_zona } = req.query;
@@ -118,8 +119,8 @@ router.get('/disponibilidad', async (req, res) => {
   }
 });
 
-// GET: Listar reservas (permite filtrar por estado, zona o fecha)
-router.get('/', async (req, res) => {
+// GET: Listar reservas completas (solo administrador)
+router.get('/', requerirAdmin, async (req, res) => {
   try {
     const { estado, id_zona, fecha } = req.query;
     let sql = `
@@ -155,8 +156,8 @@ router.get('/', async (req, res) => {
   }
 });
 
-// GET: Consultar una reserva por ID
-router.get('/:id', async (req, res) => {
+// GET: Consultar una reserva por ID (solo administrador)
+router.get('/:id', requerirAdmin, async (req, res) => {
   try {
     const [rows] = await pool.query(`
       SELECT r.id_reserva, r.id_zona, z.nombre AS zona_nombre, z.capacidad_maxima,
@@ -178,7 +179,7 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// POST: Crear una reserva (valida cupo acumulado por fecha y zona)
+// POST: Crear una reserva (público — cualquier cliente puede reservar validando cupo acumulado)
 router.post('/', async (req, res) => {
   try {
     const {
@@ -237,8 +238,8 @@ router.post('/', async (req, res) => {
   }
 });
 
-// PUT: Actualizar una reserva completa (valida aforo acumulado excluyendo la misma reserva)
-router.put('/:id', async (req, res) => {
+// PUT: Actualizar una reserva completa (solo administrador)
+router.put('/:id', requerirAdmin, async (req, res) => {
   try {
     const {
       id_zona, nombre_cliente, telefono, correo,
@@ -292,8 +293,8 @@ router.put('/:id', async (req, res) => {
   }
 });
 
-// PATCH: Cambiar únicamente el estado de una reserva (valida cupo si se reactiva)
-router.patch('/:id/estado', async (req, res) => {
+// PATCH: Cambiar únicamente el estado de una reserva (solo administrador)
+router.patch('/:id/estado', requerirAdmin, async (req, res) => {
   try {
     const { estado } = req.body;
     if (!estado || !ESTADOS_VALIDOS.includes(estado)) {
@@ -334,8 +335,8 @@ router.patch('/:id/estado', async (req, res) => {
   }
 });
 
-// DELETE: Eliminar una reserva
-router.delete('/:id', async (req, res) => {
+// DELETE: Eliminar una reserva (solo administrador)
+router.delete('/:id', requerirAdmin, async (req, res) => {
   try {
     const [result] = await pool.query('DELETE FROM reservas WHERE id_reserva = ?', [req.params.id]);
     if (result.affectedRows === 0) {
