@@ -29,6 +29,10 @@ export const getZonas = () => api.get('/zonas');
 
 // Reservas
 export const getReservas = (params) => api.get('/reservas', { params });
+export const getDisponibilidadReservas = (fecha, id_zona) =>
+  api.get('/reservas/disponibilidad', {
+    params: id_zona ? { fecha, id_zona } : { fecha },
+  });
 export const crearReserva = (data) => api.post('/reservas', data);
 export const actualizarReserva = (id, data) => api.put(`/reservas/${id}`, data);
 export const cambiarEstadoReserva = (id, estado) =>

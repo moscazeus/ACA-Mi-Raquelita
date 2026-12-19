@@ -4,10 +4,124 @@ const pool = require('../db');
 
 const ESTADOS_VALIDOS = ['Pendiente', 'Confirmada', 'Cancelada'];
 
-// GET: Listar reservas (permite filtrar por estado o zona)
+// Helper: valida existencia de la zona y aforo acumulado por fecha (Pendiente + Confirmada)
+async function verificarDisponibilidadZona({
+  id_zona,
+  fecha_reserva,
+  numero_personas,
+  excluir_id_reserva = null,
+}) {
+  const [zonas] = await pool.query('SELECT * FROM zonas WHERE id_zona = ?', [id_zona]);
+  if (zonas.length === 0) {
+    return { ok: false, status: 400, mensaje: 'La zona seleccionada no existe' };
+  }
+
+  const zona = zonas[0];
+  const capacidadMax = Number(zona.capacidad_maxima);
+  const personas = Number(numero_personas);
+
+  if (isNaN(personas) || personas <= 0) {
+    return { ok: false, status: 400, mensaje: 'El número de personas debe ser mayor a 0' };
+  }
+
+  if (personas > capacidadMax) {
+    return {
+      ok: false,
+      status: 400,
+      mensaje: `El número de personas (${personas}) supera la capacidad máxima de ${zona.nombre} (${capacidadMax})`,
+    };
+  }
+
+  let sqlOcupados = `
+    SELECT COALESCE(SUM(numero_personas), 0) AS ocupados
+    FROM reservas
+    WHERE id_zona = ?
+      AND fecha_reserva = ?
+      AND estado IN ('Pendiente', 'Confirmada')
+  `;
+  const paramsOcupados = [Number(id_zona), fecha_reserva];
+
+  if (excluir_id_reserva !== null) {
+    sqlOcupados += ' AND id_reserva <> ?';
+    paramsOcupados.push(Number(excluir_id_reserva));
+  }
+
+  const [resOcupados] = await pool.query(sqlOcupados, paramsOcupados);
+  const ocupados = Number(resOcupados[0].ocupados || 0);
+  const disponibles = Math.max(0, capacidadMax - ocupados);
+
+  if (ocupados + personas > capacidadMax) {
+    return {
+      ok: false,
+      status: 400,
+      mensaje: `Cupo insuficiente en ${zona.nombre} para el ${fecha_reserva}. Ocupados: ${ocupados}/${capacidadMax}. Quedan ${disponibles} cupos disponibles.`,
+    };
+  }
+
+  return {
+    ok: true,
+    zona,
+    ocupados,
+    disponibles: disponibles - personas,
+  };
+}
+
+// GET: Consultar disponibilidad acumulada por fecha (opcional ?id_zona=)
+router.get('/disponibilidad', async (req, res) => {
+  try {
+    const { fecha, id_zona } = req.query;
+    if (!fecha) {
+      return res.status(400).json({
+        ok: false,
+        mensaje: 'Debes enviar el parámetro fecha en formato YYYY-MM-DD',
+      });
+    }
+
+    let sql = `
+      SELECT z.id_zona, z.nombre, z.capacidad_maxima,
+             COALESCE(SUM(CASE WHEN r.estado IN ('Pendiente', 'Confirmada') THEN r.numero_personas ELSE 0 END), 0) AS ocupados
+      FROM zonas z
+      LEFT JOIN reservas r
+        ON r.id_zona = z.id_zona
+        AND r.fecha_reserva = ?
+      WHERE 1=1
+    `;
+    const params = [fecha];
+
+    if (id_zona) {
+      sql += ' AND z.id_zona = ?';
+      params.push(Number(id_zona));
+    }
+
+    sql += ' GROUP BY z.id_zona, z.nombre, z.capacidad_maxima ORDER BY z.id_zona ASC';
+
+    const [rows] = await pool.query(sql, params);
+    const datos = rows.map((z) => {
+      const capacidad = Number(z.capacidad_maxima);
+      const ocupados = Number(z.ocupados || 0);
+      return {
+        id_zona: z.id_zona,
+        nombre: z.nombre,
+        capacidad_maxima: capacidad,
+        ocupados,
+        disponibles: Math.max(0, capacidad - ocupados),
+      };
+    });
+
+    res.status(200).json({ ok: true, fecha, datos });
+  } catch (error) {
+    res.status(500).json({
+      ok: false,
+      mensaje: 'Error al consultar disponibilidad',
+      detalle: error.message,
+    });
+  }
+});
+
+// GET: Listar reservas (permite filtrar por estado, zona o fecha)
 router.get('/', async (req, res) => {
   try {
-    const { estado, id_zona } = req.query;
+    const { estado, id_zona, fecha } = req.query;
     let sql = `
       SELECT r.id_reserva, r.id_zona, z.nombre AS zona_nombre, z.capacidad_maxima,
              r.nombre_cliente, r.telefono, r.correo,
@@ -27,6 +141,10 @@ router.get('/', async (req, res) => {
     if (id_zona) {
       sql += ' AND r.id_zona = ?';
       params.push(id_zona);
+    }
+    if (fecha) {
+      sql += ' AND r.fecha_reserva = ?';
+      params.push(fecha);
     }
 
     sql += ' ORDER BY r.fecha_reserva DESC, r.hora_reserva ASC';
@@ -60,7 +178,7 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// POST: Crear una reserva (valida cupo máximo de la zona)
+// POST: Crear una reserva (valida cupo acumulado por fecha y zona)
 router.post('/', async (req, res) => {
   try {
     const {
@@ -76,20 +194,14 @@ router.post('/', async (req, res) => {
     }
 
     const personas = Number(numero_personas);
-    if (isNaN(personas) || personas <= 0) {
-      return res.status(400).json({ ok: false, mensaje: 'El número de personas debe ser mayor a 0' });
-    }
+    const validacion = await verificarDisponibilidadZona({
+      id_zona,
+      fecha_reserva,
+      numero_personas: personas,
+    });
 
-    const [zonas] = await pool.query('SELECT * FROM zonas WHERE id_zona = ?', [id_zona]);
-    if (zonas.length === 0) {
-      return res.status(400).json({ ok: false, mensaje: 'La zona seleccionada no existe' });
-    }
-
-    if (personas > zonas[0].capacidad_maxima) {
-      return res.status(400).json({
-        ok: false,
-        mensaje: `El número de personas (${personas}) supera la capacidad máxima de ${zonas[0].nombre} (${zonas[0].capacidad_maxima})`
-      });
+    if (!validacion.ok) {
+      return res.status(validacion.status).json({ ok: false, mensaje: validacion.mensaje });
     }
 
     const [result] = await pool.query(
@@ -125,7 +237,7 @@ router.post('/', async (req, res) => {
   }
 });
 
-// PUT: Actualizar una reserva completa
+// PUT: Actualizar una reserva completa (valida aforo acumulado excluyendo la misma reserva)
 router.put('/:id', async (req, res) => {
   try {
     const {
@@ -142,19 +254,28 @@ router.put('/:id', async (req, res) => {
       return res.status(400).json({ ok: false, mensaje: 'Estado inválido. Use: Pendiente, Confirmada o Cancelada' });
     }
 
-    const personas = Number(numero_personas);
-    const [zonas] = await pool.query('SELECT * FROM zonas WHERE id_zona = ?', [id_zona]);
-    if (zonas.length === 0) {
-      return res.status(400).json({ ok: false, mensaje: 'La zona seleccionada no existe' });
-    }
-    if (personas <= 0 || personas > zonas[0].capacidad_maxima) {
-      return res.status(400).json({
-        ok: false,
-        mensaje: `El número de personas debe estar entre 1 y ${zonas[0].capacidad_maxima}`
-      });
+    const [existe] = await pool.query('SELECT id_reserva FROM reservas WHERE id_reserva = ?', [req.params.id]);
+    if (existe.length === 0) {
+      return res.status(404).json({ ok: false, mensaje: 'Reserva no encontrada' });
     }
 
-    const [result] = await pool.query(
+    const personas = Number(numero_personas);
+    if (estadoFinal !== 'Cancelada') {
+      const validacion = await verificarDisponibilidadZona({
+        id_zona,
+        fecha_reserva,
+        numero_personas: personas,
+        excluir_id_reserva: req.params.id,
+      });
+
+      if (!validacion.ok) {
+        return res.status(validacion.status).json({ ok: false, mensaje: validacion.mensaje });
+      }
+    } else if (isNaN(personas) || personas <= 0) {
+      return res.status(400).json({ ok: false, mensaje: 'El número de personas debe ser mayor a 0' });
+    }
+
+    await pool.query(
       `UPDATE reservas
        SET id_zona = ?, nombre_cliente = ?, telefono = ?, correo = ?,
            fecha_reserva = ?, hora_reserva = ?, numero_personas = ?, estado = ?, observaciones = ?
@@ -165,17 +286,13 @@ router.put('/:id', async (req, res) => {
       ]
     );
 
-    if (result.affectedRows === 0) {
-      return res.status(404).json({ ok: false, mensaje: 'Reserva no encontrada' });
-    }
-
     res.status(200).json({ ok: true, mensaje: 'Reserva actualizada correctamente' });
   } catch (error) {
     res.status(500).json({ ok: false, mensaje: 'Error al actualizar reserva', detalle: error.message });
   }
 });
 
-// PATCH: Cambiar únicamente el estado de una reserva
+// PATCH: Cambiar únicamente el estado de una reserva (valida cupo si se reactiva)
 router.patch('/:id/estado', async (req, res) => {
   try {
     const { estado } = req.body;
@@ -186,14 +303,30 @@ router.patch('/:id/estado', async (req, res) => {
       });
     }
 
-    const [result] = await pool.query(
-      'UPDATE reservas SET estado = ? WHERE id_reserva = ?',
-      [estado, req.params.id]
+    const [actual] = await pool.query(
+      `SELECT id_reserva, id_zona, DATE_FORMAT(fecha_reserva, '%Y-%m-%d') AS fecha_reserva, numero_personas
+       FROM reservas WHERE id_reserva = ?`,
+      [req.params.id]
     );
 
-    if (result.affectedRows === 0) {
+    if (actual.length === 0) {
       return res.status(404).json({ ok: false, mensaje: 'Reserva no encontrada' });
     }
+
+    if (estado !== 'Cancelada') {
+      const validacion = await verificarDisponibilidadZona({
+        id_zona: actual[0].id_zona,
+        fecha_reserva: actual[0].fecha_reserva,
+        numero_personas: Number(actual[0].numero_personas),
+        excluir_id_reserva: actual[0].id_reserva,
+      });
+
+      if (!validacion.ok) {
+        return res.status(validacion.status).json({ ok: false, mensaje: validacion.mensaje });
+      }
+    }
+
+    await pool.query('UPDATE reservas SET estado = ? WHERE id_reserva = ?', [estado, req.params.id]);
 
     res.status(200).json({ ok: true, mensaje: `Reserva marcada como ${estado}`, estado });
   } catch (error) {
