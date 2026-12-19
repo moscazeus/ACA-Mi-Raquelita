@@ -1,0 +1,17 @@
+# Dependencias (muy pesadas, se reinstalan con npm install)
+node_modules/
+
+# Variables de entorno y credenciales locales
+.env
+backend/.env
+
+# Archivos compilados y logs
+dist/
+build/
+*.log
+npm-debug.log*
+
+# Archivos temporales del sistema y editores
+.DS_Store
+Thumbs.db
+.vscode/
